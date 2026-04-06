@@ -1,0 +1,22 @@
+# Environments
+venv/
+.env
+
+# Data files (To avoid pushing large datasets to GitHub)
+backend/data/*.csv
+backend/data/real_data_tmp/
+
+# Python
+__pycache__/
+*.py[cod]
+
+# Node/Frontend
+frontend/node_modules/
+frontend/dist/
+
+# OS files
+.DS_Store
+
+# Model Weights
+backend/saved_models/*.pth
+backend/saved_models/*.pt
