@@ -14,9 +14,10 @@ from fastapi import APIRouter, Request
 from pydantic import BaseModel
 from typing import Optional
 
-from app.models.e_explainer import EExplainer
+from app.explainability.service import enrich_explanation_payload
+from app.models.e_explainer import EExplainer, explain_edge_with_gnnexplainer
 from app.config import DATASETS
-from app.preprocessing.dataset_loader import load_dataset, DATASET_COLUMNS
+from app.preprocessing.dataset_loader import load_dataset
 
 router = APIRouter()
 
@@ -26,6 +27,7 @@ class ExplainRequest(BaseModel):
     edge_idx: int = 0
     top_k: int = 10
     epochs: int = 100
+    method: str = "custom"                         
 
 
 def _generate_demo_explanation(dataset_name, edge_idx, top_k=8):
@@ -39,7 +41,7 @@ def _generate_demo_explanation(dataset_name, edge_idx, top_k=8):
     try:
         df, columns = load_dataset(dataset_name, max_samples=2000)
         
-        # Get feature columns (numeric only, exclude IPs/ports/labels)
+                                                                      
         non_feature = {columns["src_ip"], columns["src_port"],
                        columns["dst_ip"], columns["dst_port"],
                        columns["label"]}
@@ -49,7 +51,7 @@ def _generate_demo_explanation(dataset_name, edge_idx, top_k=8):
         feature_cols = [c for c in df.columns if c not in non_feature
                         and df[c].dtype in ['int64', 'float64', 'int32', 'float32']]
         
-        # Get IPs for node labels
+                                 
         src_ips = df[columns["src_ip"]].unique()[:20]
         dst_ips = df[columns["dst_ip"]].unique()[:20]
         
@@ -59,7 +61,7 @@ def _generate_demo_explanation(dataset_name, edge_idx, top_k=8):
         src_ips = [f"192.168.1.{i}" for i in range(1, 11)]
         dst_ips = [f"10.0.0.{i}" for i in range(1, 11)]
     
-    # Generate feature importance (sorted descending)
+                                                     
     importances = sorted(np.random.dirichlet(np.ones(len(feature_cols[:top_k]))), reverse=True)
     feature_importance = [
         {
@@ -70,7 +72,7 @@ def _generate_demo_explanation(dataset_name, edge_idx, top_k=8):
         for i, imp in enumerate(importances)
     ]
     
-    # Generate important nodes
+                              
     all_ips = list(src_ips) + list(dst_ips)
     important_nodes = []
     for i in range(min(4, len(all_ips))):
@@ -81,7 +83,7 @@ def _generate_demo_explanation(dataset_name, edge_idx, top_k=8):
         })
     important_nodes.sort(key=lambda x: x["importance"], reverse=True)
     
-    # Generate attack path
+                          
     attack_path = []
     for i in range(min(top_k, 6)):
         s = random.choice(list(src_ips))
@@ -96,7 +98,7 @@ def _generate_demo_explanation(dataset_name, edge_idx, top_k=8):
         })
     attack_path.sort(key=lambda x: x["importance"], reverse=True)
     
-    # Generate important edges
+                              
     important_edges = []
     for i, ap in enumerate(attack_path):
         important_edges.append({
@@ -108,8 +110,8 @@ def _generate_demo_explanation(dataset_name, edge_idx, top_k=8):
             "importance": ap["importance"],
         })
     
-    # Determine predicted class
-    predicted_class = 1  # Attack
+                               
+    predicted_class = 1          
     attack_types = DATASETS.get(dataset_name, {}).get("attack_types", ["DDoS", "DoS", "Recon"])
     attack_types_no_benign = [a for a in attack_types if a.lower() not in ('benign', 'normal')]
     predicted_name = random.choice(attack_types_no_benign) if attack_types_no_benign else "Attack"
@@ -139,73 +141,76 @@ async def explain_prediction(req: ExplainRequest, request: Request):
     app = request.app
     model = app.state.models.get(req.dataset)
     data = app.state.graphs.get(req.dataset)
-    metadata = app.state.metadata.get(req.dataset)
+    metadata = app.state.metadata.get(req.dataset) or {}
     
-    # If model not trained, return demo explanation
+                                                   
     if model is None or data is None:
         return _generate_demo_explanation(req.dataset, req.edge_idx, req.top_k)
     
-    # Validate edge index
+                         
     num_edges = data.edge_index.size(1)
     if req.edge_idx < 0 or req.edge_idx >= num_edges:
         return {"error": f"Invalid edge_idx. Must be 0-{num_edges-1}"}
     
     try:
-        # Create E-Explainer
-        explainer = EExplainer(
-            model=model,
-            epochs=req.epochs,
-            top_k_edges=req.top_k,
-            top_k_features=req.top_k,
-        )
-        
-        # Generate explanation
-        explanation = explainer.explain_edge(data, req.edge_idx)
-        
-        # Enrich with metadata
-        feature_names = metadata.get("feature_names", [])
-        node_labels = metadata.get("node_labels", {})
-        if model.num_classes == 2:
-            label_names = ["Benign", "Attack"]
+        if req.method == "gnnexplainer":
+            explanation = explain_edge_with_gnnexplainer(
+                model=model,
+                data=data,
+                edge_idx=req.edge_idx,
+                epochs=req.epochs,
+                top_k_edges=req.top_k,
+                top_k_features=req.top_k,
+            )
         else:
-            label_names = metadata.get("label_names") or metadata.get("attack_type_names")
-        
-        # Add feature names
-        for fi in explanation["feature_importance"]:
-            idx = fi["feature_idx"]
-            fi["name"] = feature_names[idx] if idx < len(feature_names) else f"Feature_{idx}"
-        
-        # Add node labels
-        for ni in explanation["important_nodes"]:
-            nid = ni["node_id"]
-            ni["label"] = node_labels.get(nid, f"Node_{nid}")
-        
-        # Add edge node labels
-        for ei in explanation["important_edges"]:
-            ei["source_label"] = node_labels.get(ei["source_node"], f"Node_{ei['source_node']}")
-            ei["target_label"] = node_labels.get(ei["target_node"], f"Node_{ei['target_node']}")
-        
-        # Add attack path node labels
-        for ap in explanation["attack_path"]:
-            ap["source_label"] = node_labels.get(ap["source"], f"Node_{ap['source']}")
-            ap["target_label"] = node_labels.get(ap["target"], f"Node_{ap['target']}")
-        
-        # Add predicted class name
-        if label_names and explanation["predicted_class"] < len(label_names):
-            explanation["predicted_class_name"] = label_names[explanation["predicted_class"]]
-        
-        # Add true label
-        if data.y is not None:
-            true_label = data.y[req.edge_idx].item()
-            explanation["true_class"] = true_label
-            if label_names and true_label < len(label_names):
-                explanation["true_class_name"] = label_names[true_label]
-        
-        explanation["demo_mode"] = False
-        return explanation
+                                
+            explainer = EExplainer(
+                model=model,
+                epochs=req.epochs,
+                top_k_edges=req.top_k,
+                top_k_features=req.top_k,
+            )
+            explanation = explainer.explain_edge(data, req.edge_idx)
+            explanation["method"] = "custom"
+
+        return enrich_explanation_payload(
+            explanation=explanation,
+            metadata=metadata,
+            model=model,
+            data=data,
+            edge_idx=req.edge_idx,
+        )
     
     except Exception as e:
-        # Fallback to demo mode on error
+        if req.method == "gnnexplainer":
+                                                                                                 
+            try:
+                explainer = EExplainer(
+                    model=model,
+                    epochs=req.epochs,
+                    top_k_edges=req.top_k,
+                    top_k_features=req.top_k,
+                )
+                explanation = explainer.explain_edge(data, req.edge_idx)
+                explanation["method"] = "custom_fallback"
+                explanation["fallback_note"] = f"GNNExplainer failed: {str(e)}"
+
+                return enrich_explanation_payload(
+                    explanation=explanation,
+                    metadata=metadata,
+                    model=model,
+                    data=data,
+                    edge_idx=req.edge_idx,
+                )
+            except Exception as fallback_error:
+                result = _generate_demo_explanation(req.dataset, req.edge_idx, req.top_k)
+                result["demo_note"] = (
+                    f"Real explanation failed (gnn={str(e)}; custom={str(fallback_error)}). "
+                    "Showing demo data."
+                )
+                return result
+
+                                        
         result = _generate_demo_explanation(req.dataset, req.edge_idx, req.top_k)
         result["demo_note"] = f"Real explanation failed ({str(e)}). Showing demo data."
         return result
@@ -222,7 +227,7 @@ async def explain_summary(dataset: str, request: Request, num_samples: int = 20)
     metadata = app.state.metadata.get(dataset)
     
     if model is None or data is None:
-        # Demo mode summary
+                           
         demo = _generate_demo_explanation(dataset, 42, 15)
         return {
             "dataset": dataset,

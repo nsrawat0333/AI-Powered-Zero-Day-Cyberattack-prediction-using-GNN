@@ -1,11 +1,14 @@
 import React, { useState, useEffect } from 'react';
-import { getDatasets, getDatasetDetails } from '../utils/api';
+import { getDatasets, getDatasetDetails, getCommonFeatures, uploadDataset } from '../utils/api';
 import { Database, Download, Filter } from 'lucide-react';
 
 const DatasetViewer = () => {
   const [datasets, setDatasets] = useState({});
   const [selectedDs, setSelectedDs] = useState('nf-bot-iot');
   const [details, setDetails] = useState(null);
+  const [commonFeatures, setCommonFeatures] = useState(null);
+  const [uploadFileState, setUploadFileState] = useState(null);
+  const [uploadResult, setUploadResult] = useState(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -23,6 +26,20 @@ const DatasetViewer = () => {
       setLoading(false);
     }).catch(() => setLoading(false));
   }, [selectedDs]);
+
+  useEffect(() => {
+    getCommonFeatures(['nf-bot-iot', 'nf-ton-iot']).then((data) => {
+      if (data && !data.error) {
+        setCommonFeatures(data);
+      }
+    });
+  }, []);
+
+  const handleUpload = async () => {
+    if (!uploadFileState) return;
+    const uploaded = await uploadDataset(uploadFileState, 'dashboard_upload');
+    setUploadResult(uploaded);
+  };
 
   return (
     <div className="animate-fade-in">
@@ -50,6 +67,46 @@ const DatasetViewer = () => {
         </div>
       ) : details && !details.error ? (
         <div className="grid-cols-1" style={{ gap: '1.5rem', display: 'flex', flexDirection: 'column' }}>
+
+          <div className="glass-card">
+            <h3 className="mb-2">Upload Custom Dataset (CSV/Parquet)</h3>
+            <p className="text-secondary mb-2" style={{ fontSize: '0.9rem' }}>
+              Use upload for quick preview, then keep using built-in datasets for model training.
+            </p>
+            <div className="flex gap-2 items-center" style={{ flexWrap: 'wrap' }}>
+              <input
+                type="file"
+                accept=".csv,.parquet"
+                onChange={(e) => setUploadFileState(e.target.files?.[0] || null)}
+              />
+              <button className="btn btn-primary" onClick={handleUpload} disabled={!uploadFileState}>Upload & Preview</button>
+            </div>
+            {uploadResult && !uploadResult.error && (
+              <div className="mt-4" style={{ fontSize: '0.85rem' }}>
+                <div className="flex justify-between mb-1"><span className="text-secondary">File</span><span className="mono">{uploadResult.file}</span></div>
+                <div className="flex justify-between mb-1"><span className="text-secondary">Rows Previewed</span><span className="mono">{uploadResult.rows_previewed}</span></div>
+                <div className="flex justify-between"><span className="text-secondary">Columns</span><span className="mono">{(uploadResult.columns || []).length}</span></div>
+              </div>
+            )}
+            {uploadResult?.error && <p className="text-red mt-4">{uploadResult.error}</p>}
+          </div>
+
+          {commonFeatures && (
+            <div className="glass-card">
+              <h3 className="mb-2">Common Feature Space (NF Datasets)</h3>
+              <p className="text-secondary mb-2">Aligned numeric features: {commonFeatures.num_common_features}</p>
+              <div className="data-table-wrapper" style={{ border: 'none', maxHeight: '160px', overflowY: 'auto' }}>
+                <table className="data-table">
+                  <thead><tr><th>Feature</th></tr></thead>
+                  <tbody>
+                    {(commonFeatures.common_features || []).slice(0, 60).map((feat) => (
+                      <tr key={feat}><td className="mono">{feat}</td></tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
           
           <div className="grid-cols-3">
             <div className="glass-card">

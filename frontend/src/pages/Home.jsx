@@ -8,7 +8,6 @@ const Home = () => {
   const [stats, setStats] = useState({ loaded: false });
 
   useEffect(() => {
-    // Simulate loading basic stats
     setTimeout(() => {
       setStats({
         loaded: true,
@@ -62,7 +61,7 @@ const Home = () => {
         </p>
       </header>
 
-      {/* Stats Cards */}
+      
       <div className="grid-cols-4 mb-4" style={{ marginTop: '2rem' }}>
         <div className="glass-card">
           <div className="flex items-center gap-2 mb-2">
@@ -97,7 +96,7 @@ const Home = () => {
         </div>
       </div>
 
-      {/* Quick Actions */}
+      
       <div className="grid-cols-2 mt-4" style={{ marginBottom: '1.5rem' }}>
         {quickActions.map((action) => (
           <div
@@ -133,7 +132,7 @@ const Home = () => {
         ))}
       </div>
 
-      {/* Bottom Grid */}
+      
       <div className="grid-cols-2 mt-4">
         <div className="glass-card">
           <h3>Recent Alerts</h3>

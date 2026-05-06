@@ -1,16 +1,16 @@
 import axios from 'axios';
 
 const API_BASE_URL = 'http://localhost:8000/api';
+const HEALTH_TIMEOUT_MS = 5000;
 
 const api = axios.create({
   baseURL: API_BASE_URL,
   headers: {
     'Content-Type': 'application/json',
   },
-  timeout: 120000, // 2 minutes for training
+  timeout: 120000,
 });
 
-// Error wrapper
 const safeCall = async (fn) => {
   try {
     return await fn();
@@ -30,8 +30,32 @@ export const getDatasetDetails = (dataset, page = 1) => safeCall(async () => {
   return data;
 });
 
+export const getCommonFeatures = (datasets = ['nf-bot-iot', 'nf-ton-iot']) => safeCall(async () => {
+  const query = encodeURIComponent(datasets.join(','));
+  const { data } = await api.get(`/datasets/common-features?datasets=${query}`);
+  return data;
+});
+
+export const uploadDataset = (file, datasetName = 'custom') => safeCall(async () => {
+  const formData = new FormData();
+  formData.append('file', file);
+  formData.append('dataset_name', datasetName);
+
+  const { data } = await api.post('/datasets/upload', formData, {
+    headers: {
+      'Content-Type': 'multipart/form-data',
+    },
+  });
+  return data;
+});
+
 export const trainModel = (payload) => safeCall(async () => {
   const { data } = await api.post('/train-model', payload);
+  return data;
+});
+
+export const runPaperBenchmark = (payload) => safeCall(async () => {
+  const { data } = await api.post('/benchmark-paper', payload);
   return data;
 });
 
@@ -50,7 +74,6 @@ export const getGraphData = (dataset, maxNodes = 200) => safeCall(async () => {
   return data;
 });
 
-// New: Build graph from raw data (no training needed)
 export const buildGraph = (dataset, maxNodes = 150, maxEdges = 400) => safeCall(async () => {
   const { data } = await api.get(`/build-graph/${dataset}?max_nodes=${maxNodes}&max_edges=${maxEdges}`);
   return data;
@@ -61,9 +84,10 @@ export const getExplanation = (payload) => safeCall(async () => {
   return data;
 });
 
-// Health check
 export const checkHealth = () => safeCall(async () => {
-  const { data } = await api.get('/health');
+  const { data } = await axios.get(`${API_BASE_URL}/health`, {
+    timeout: HEALTH_TIMEOUT_MS,
+  });
   return data;
 });
 

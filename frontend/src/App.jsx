@@ -5,6 +5,7 @@ import Home from './pages/Home';
 import DatasetViewer from './pages/DatasetViewer';
 import GraphView from './pages/GraphView';
 import AttackDetection from './pages/AttackDetection';
+import BenchmarkReport from './pages/BenchmarkReport';
 import Explainability from './pages/Explainability';
 
 function App() {
@@ -17,6 +18,7 @@ function App() {
           <Route path="/datasets" element={<DatasetViewer />} />
           <Route path="/graph" element={<GraphView />} />
           <Route path="/detect" element={<AttackDetection />} />
+          <Route path="/benchmark" element={<BenchmarkReport />} />
           <Route path="/explain" element={<Explainability />} />
         </Routes>
       </main>

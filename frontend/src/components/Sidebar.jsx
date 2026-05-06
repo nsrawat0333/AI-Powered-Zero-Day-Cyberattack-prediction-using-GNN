@@ -1,18 +1,30 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { NavLink } from 'react-router-dom';
 import { Shield, Database, Network, Activity, Zap, Wifi, WifiOff } from 'lucide-react';
 import { checkHealth } from '../utils/api';
 
 const Sidebar = () => {
   const [backendStatus, setBackendStatus] = useState('checking');
+  const failuresRef = useRef(0);
 
   useEffect(() => {
     const check = async () => {
       const result = await checkHealth();
-      setBackendStatus(result && !result.error ? 'connected' : 'disconnected');
+      if (result && !result.error) {
+        failuresRef.current = 0;
+        setBackendStatus('connected');
+        return;
+      }
+
+      failuresRef.current += 1;
+      if (failuresRef.current >= 3) {
+        setBackendStatus('disconnected');
+      } else {
+        setBackendStatus((prev) => (prev === 'connected' ? 'connected' : 'checking'));
+      }
     };
     check();
-    const interval = setInterval(check, 15000); // Check every 15s
+    const interval = setInterval(check, 15000);
     return () => clearInterval(interval);
   }, []);
 
@@ -21,6 +33,7 @@ const Sidebar = () => {
     { name: 'Datasets', path: '/datasets', icon: <Database size={20} /> },
     { name: 'Graph Model', path: '/graph', icon: <Network size={20} /> },
     { name: 'Detect Attacks', path: '/detect', icon: <Zap size={20} /> },
+    { name: 'Benchmark Report', path: '/benchmark', icon: <Database size={20} /> },
     { name: 'Explainability (XAI)', path: '/explain', icon: <Activity size={20} /> },
   ];
 
@@ -116,7 +129,7 @@ const Sidebar = () => {
           </div>
           {backendStatus === 'disconnected' && (
             <p style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', marginTop: '0.5rem' }}>
-              Start backend: cd backend && python -m app.main
+              Start backend: cd backend; .\\.venv\\Scripts\\python.exe -m uvicorn app.main:app --host 0.0.0.0 --port 8000
             </p>
           )}
         </div>

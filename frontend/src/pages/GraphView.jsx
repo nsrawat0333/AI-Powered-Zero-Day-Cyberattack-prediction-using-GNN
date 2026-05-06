@@ -3,8 +3,16 @@ import * as d3 from 'd3';
 import { buildGraph, getDatasets } from '../utils/api';
 import { Network, ShieldAlert, Shield, Eye, ZoomIn, ZoomOut, RotateCcw } from 'lucide-react';
 
+const DEFAULT_DATASETS = {
+  'nf-bot-iot': { name: 'NF-BoT-IoT' },
+  'nf-ton-iot': { name: 'NF-ToN-IoT' },
+  'bot-iot': { name: 'BoT-IoT' },
+  'ton-iot': { name: 'ToN-IoT' },
+};
+
 const GraphView = () => {
   const [datasets, setDatasets] = useState({});
+  const [datasetsLoading, setDatasetsLoading] = useState(true);
   const [selectedDs, setSelectedDs] = useState('nf-bot-iot');
   const [graphData, setGraphData] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -15,27 +23,52 @@ const GraphView = () => {
   const simRef = useRef(null);
 
   useEffect(() => {
-    getDatasets().then(data => {
-      if (data && data.datasets) setDatasets(data.datasets);
-    });
+    let active = true;
+
+    const loadDatasetCatalog = async () => {
+      setDatasetsLoading(true);
+      const data = await getDatasets();
+      if (!active) return;
+
+      const availableDatasets = data && data.datasets && Object.keys(data.datasets).length > 0
+        ? data.datasets
+        : DEFAULT_DATASETS;
+
+      setDatasets(availableDatasets);
+      setSelectedDs((current) => (availableDatasets[current] ? current : Object.keys(availableDatasets)[0]));
+      setDatasetsLoading(false);
+    };
+
+    loadDatasetCatalog();
+
+    return () => {
+      active = false;
+    };
   }, []);
 
-  const loadGraph = useCallback(() => {
+  const loadGraph = useCallback(async () => {
+    if (!selectedDs || datasetsLoading) return;
+
     setLoading(true);
     setSelectedNode(null);
-    buildGraph(selectedDs, 120, 350).then(data => {
-      if (data && !data.error) {
-        setGraphData(data);
-      }
-      setLoading(false);
-    });
-  }, [selectedDs]);
+
+    const data = await buildGraph(selectedDs, 120, 280);
+    if (data && !data.error) {
+      setGraphData(data);
+    } else {
+      setGraphData(null);
+    }
+    setLoading(false);
+  }, [selectedDs, datasetsLoading]);
 
   useEffect(() => {
+    if (!selectedDs || datasetsLoading) return;
     loadGraph();
-  }, [loadGraph]);
+  }, [loadGraph, selectedDs, datasetsLoading]);
 
-  // D3 Force Graph Rendering
+  const datasetKeys = Object.keys(datasets);
+  const selectedDatasetValue = datasetKeys.includes(selectedDs) ? selectedDs : '';
+
   useEffect(() => {
     if (!graphData || !svgRef.current || !containerRef.current) return;
 
@@ -43,31 +76,26 @@ const GraphView = () => {
     const width = container.clientWidth;
     const height = container.clientHeight;
 
-    // Clear previous
     d3.select(svgRef.current).selectAll('*').remove();
 
     const svg = d3.select(svgRef.current)
       .attr('width', width)
       .attr('height', height);
 
-    // Defs for glow effects
     const defs = svg.append('defs');
     
-    // Malicious node glow (red)
     const maliciousGlow = defs.append('filter').attr('id', 'glow-red');
     maliciousGlow.append('feGaussianBlur').attr('stdDeviation', '4').attr('result', 'coloredBlur');
     const maliciousMerge = maliciousGlow.append('feMerge');
     maliciousMerge.append('feMergeNode').attr('in', 'coloredBlur');
     maliciousMerge.append('feMergeNode').attr('in', 'SourceGraphic');
 
-    // Benign node glow (cyan)
     const benignGlow = defs.append('filter').attr('id', 'glow-cyan');
     benignGlow.append('feGaussianBlur').attr('stdDeviation', '3').attr('result', 'coloredBlur');
     const benignMerge = benignGlow.append('feMerge');
     benignMerge.append('feMergeNode').attr('in', 'coloredBlur');
     benignMerge.append('feMergeNode').attr('in', 'SourceGraphic');
 
-    // Arrow markers
     defs.append('marker')
       .attr('id', 'arrow-attack')
       .attr('viewBox', '0 -5 10 10')
@@ -88,10 +116,8 @@ const GraphView = () => {
       .attr('d', 'M0,-5L10,0L0,5')
       .attr('fill', 'rgba(0, 255, 136, 0.5)');
 
-    // Main group for zoom/pan
     const g = svg.append('g');
 
-    // Zoom behavior
     const zoom = d3.zoom()
       .scaleExtent([0.2, 5])
       .on('zoom', (event) => {
@@ -100,7 +126,6 @@ const GraphView = () => {
 
     svg.call(zoom);
 
-    // Prepare data
     const nodes = graphData.nodes.map(n => ({ ...n }));
     const links = graphData.edges.map(e => ({
       ...e,
@@ -108,11 +133,9 @@ const GraphView = () => {
       target: e.target,
     }));
 
-    // Size scale based on degree
     const maxDegree = Math.max(...nodes.map(n => n.degree || 1), 1);
     const sizeScale = d3.scaleSqrt().domain([0, maxDegree]).range([5, 22]);
 
-    // Force simulation
     const simulation = d3.forceSimulation(nodes)
       .force('link', d3.forceLink(links).id(d => d.id).distance(80).strength(0.3))
       .force('charge', d3.forceManyBody().strength(-200).distanceMax(300))
@@ -123,7 +146,6 @@ const GraphView = () => {
 
     simRef.current = simulation;
 
-    // Draw edges
     const link = g.append('g')
       .attr('class', 'links')
       .selectAll('line')
@@ -134,7 +156,6 @@ const GraphView = () => {
       .attr('stroke-opacity', d => d.is_attack ? 0.8 : 0.4)
       .attr('marker-end', d => d.is_attack ? 'url(#arrow-attack)' : 'url(#arrow-benign)');
 
-    // Draw nodes
     const node = g.append('g')
       .attr('class', 'nodes')
       .selectAll('g')
@@ -158,7 +179,6 @@ const GraphView = () => {
         })
       );
 
-    // Node circles
     node.append('circle')
       .attr('r', d => sizeScale(d.degree || 1))
       .attr('fill', d => {
@@ -175,7 +195,6 @@ const GraphView = () => {
       .attr('filter', d => d.is_malicious ? 'url(#glow-red)' : 'url(#glow-cyan)')
       .attr('opacity', 0.9);
 
-    // Pulsing ring for malicious nodes
     node.filter(d => d.is_malicious)
       .append('circle')
       .attr('r', d => sizeScale(d.degree || 1) + 4)
@@ -197,7 +216,6 @@ const GraphView = () => {
         pulse();
       });
 
-    // Node labels (IP)
     node.append('text')
       .text(d => {
         const ip = d.ip || d.label || '';
@@ -213,7 +231,6 @@ const GraphView = () => {
       .attr('opacity', 0.8)
       .attr('pointer-events', 'none');
 
-    // Node hover & click interactions
     node.on('mouseover', function(event, d) {
       d3.select(this).select('circle').transition().duration(200)
         .attr('r', sizeScale(d.degree || 1) * 1.3);
@@ -228,7 +245,6 @@ const GraphView = () => {
       event.stopPropagation();
       setSelectedNode(d);
       
-      // Highlight connected edges
       link.attr('stroke-opacity', l => {
         const srcId = typeof l.source === 'object' ? l.source.id : l.source;
         const tgtId = typeof l.target === 'object' ? l.target.id : l.target;
@@ -249,7 +265,6 @@ const GraphView = () => {
       });
     });
 
-    // Click on background to deselect
     svg.on('click', () => {
       setSelectedNode(null);
       link.attr('stroke-opacity', d => d.is_attack ? 0.8 : 0.4)
@@ -257,7 +272,6 @@ const GraphView = () => {
       node.select('circle').attr('opacity', 0.9);
     });
 
-    // Tick
     simulation.on('tick', () => {
       link
         .attr('x1', d => d.source.x)
@@ -268,7 +282,6 @@ const GraphView = () => {
       node.attr('transform', d => `translate(${d.x},${d.y})`);
     });
 
-    // Initial zoom to fit
     setTimeout(() => {
       svg.transition().duration(800).call(
         zoom.transform,
@@ -312,20 +325,24 @@ const GraphView = () => {
         <div className="flex gap-2">
           <select
             className="btn"
-            style={{ background: 'var(--bg-card)' }}
-            value={selectedDs}
+            style={{ background: 'var(--bg-card)', minWidth: '220px' }}
+            value={selectedDatasetValue}
             onChange={(e) => setSelectedDs(e.target.value)}
+            disabled={datasetsLoading || datasetKeys.length === 0 || loading}
           >
-            {Object.keys(datasets).map(k => <option key={k} value={k}>{datasets[k]?.name || k}</option>)}
+            {datasetKeys.length === 0 && (
+              <option value="">{datasetsLoading ? 'Loading datasets...' : 'No datasets available'}</option>
+            )}
+            {datasetKeys.map(k => <option key={k} value={k}>{datasets[k]?.name || k}</option>)}
           </select>
-          <button className="btn btn-primary" onClick={loadGraph} disabled={loading}>
+          <button className="btn btn-primary" onClick={loadGraph} disabled={loading || !selectedDs}>
             {loading ? 'Loading...' : 'Refresh Graph'}
           </button>
         </div>
       </header>
 
       <div className="flex gap-4" style={{ flex: 1, minHeight: 0 }}>
-        {/* Graph Canvas */}
+        
         <div className="glass-card" style={{ flex: 1, padding: 0, overflow: 'hidden', position: 'relative', borderRadius: '16px' }} ref={containerRef}>
           {loading && (
             <div style={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', zIndex: 10, textAlign: 'center' }}>
@@ -338,14 +355,14 @@ const GraphView = () => {
 
           <svg ref={svgRef} style={{ width: '100%', height: '100%', background: '#06060c' }}></svg>
 
-          {/* Zoom Controls */}
+          
           <div style={{ position: 'absolute', top: '1rem', right: '1rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
             <button className="btn" style={{ padding: '0.5rem', background: 'rgba(0,0,0,0.7)' }} onClick={handleReset} title="Reset">
               <RotateCcw size={16} />
             </button>
           </div>
 
-          {/* Legend */}
+          
           <div style={{
             position: 'absolute', bottom: '1rem', left: '1rem',
             background: 'rgba(0,0,0,0.85)', padding: '1rem 1.25rem', borderRadius: '12px',
@@ -375,7 +392,7 @@ const GraphView = () => {
             </div>
           </div>
 
-          {/* Hovered Node Tooltip */}
+          
           {hoveredNode && (
             <div style={{
               position: 'absolute', top: '1rem', left: '1rem',
@@ -393,9 +410,9 @@ const GraphView = () => {
           )}
         </div>
 
-        {/* Right Panel: Stats & Node Details */}
+        
         <div style={{ width: '280px', display: 'flex', flexDirection: 'column', gap: '1rem', flexShrink: 0 }}>
-          {/* Network Stats */}
+          
           {graphData && graphData.stats && (
             <div className="glass-card">
               <h3 style={{ fontSize: '1rem', marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
@@ -424,7 +441,7 @@ const GraphView = () => {
                 </div>
               </div>
 
-              {/* Attack Edge Stats */}
+              
               <div style={{ marginTop: '1rem', padding: '0.75rem', background: 'rgba(255,255,255,0.02)', borderRadius: '8px' }}>
                 <div className="flex justify-between mb-2" style={{ fontSize: '0.8rem' }}>
                   <span className="text-secondary">Attack Flows</span>
@@ -452,7 +469,7 @@ const GraphView = () => {
             </div>
           )}
 
-          {/* Attack Types */}
+          
           {graphData && graphData.stats && graphData.stats.attack_type_distribution && (
             <div className="glass-card">
               <h3 style={{ fontSize: '1rem', marginBottom: '0.75rem' }}>Attack Types</h3>
@@ -469,7 +486,7 @@ const GraphView = () => {
             </div>
           )}
 
-          {/* Selected Node Details */}
+          
           {selectedNode && (
             <div className="glass-card animate-fade-in" style={{
               borderColor: selectedNode.is_malicious ? 'rgba(255,51,102,0.4)' : 'rgba(0,212,255,0.4)'

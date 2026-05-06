@@ -1,8 +1,8 @@
-/* src/index.css */
+
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap');
 
 :root {
-  /* Dark Theme Colors */
+  
   --bg-dark: #0a0a0f;
   --bg-card: rgba(18, 18, 26, 0.7);
   --bg-card-hover: rgba(25, 25, 35, 0.8);
@@ -10,7 +10,7 @@
   --text-primary: #e0e0e0;
   --text-secondary: #9aa0a6;
   
-  /* Neon Accents */
+  
   --neon-green: #00ff88;
   --neon-green-shadow: rgba(0, 255, 136, 0.3);
   --neon-red: #ff3366;
@@ -18,7 +18,7 @@
   --acc-cyan: #00d4ff;
   --acc-cyan-shadow: rgba(0, 212, 255, 0.3);
   
-  /* Layout */
+  
   --sidebar-width: 260px;
 }
 
@@ -38,7 +38,6 @@ body {
   overflow-x: hidden;
 }
 
-/* Typography */
 h1, h2, h3, h4, h5, h6 {
   font-weight: 600;
   color: #fff;
@@ -49,7 +48,6 @@ h1, h2, h3, h4, h5, h6 {
   font-family: 'JetBrains Mono', monospace;
 }
 
-/* Layout Classes */
 .app-container {
   display: flex;
   min-height: 100vh;
@@ -65,7 +63,6 @@ h1, h2, h3, h4, h5, h6 {
   transition: all 0.3s ease;
 }
 
-/* Glassmorphism Cards */
 .glass-card {
   background: var(--bg-card);
   backdrop-filter: blur(12px);
@@ -82,7 +79,6 @@ h1, h2, h3, h4, h5, h6 {
   border-color: rgba(255, 255, 255, 0.2);
 }
 
-/* Buttons */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -135,7 +131,6 @@ h1, h2, h3, h4, h5, h6 {
   transform: scale(1.02);
 }
 
-/* Badges */
 .badge {
   display: inline-flex;
   align-items: center;
@@ -159,7 +154,6 @@ h1, h2, h3, h4, h5, h6 {
   border: 1px solid var(--neon-red-shadow);
 }
 
-/* Animations */
 @keyframes pulse-red {
   0% { box-shadow: 0 0 0 0 rgba(255, 51, 102, 0.4); }
   70% { box-shadow: 0 0 0 10px rgba(255, 51, 102, 0); }
@@ -184,7 +178,6 @@ h1, h2, h3, h4, h5, h6 {
   to { transform: rotate(360deg); }
 }
 
-/* Tables */
 .data-table-wrapper {
   width: 100%;
   overflow-x: auto;
@@ -220,7 +213,6 @@ h1, h2, h3, h4, h5, h6 {
   background: rgba(255, 255, 255, 0.03);
 }
 
-/* Utilities */
 .text-cyan { color: var(--acc-cyan); }
 .text-green { color: var(--neon-green); }
 .text-red { color: var(--neon-red); }
@@ -245,7 +237,6 @@ h1, h2, h3, h4, h5, h6 {
 .p-3 { padding: 0.75rem; }
 .w-full { width: 100%; }
 
-/* Dashboard Specifics */
 .metric-value {
   font-size: 2rem;
   font-weight: 700;
@@ -253,12 +244,10 @@ h1, h2, h3, h4, h5, h6 {
   margin: 0.5rem 0;
 }
 
-/* Sidebar Link hover */
 .sidebar-link:hover {
   background: rgba(255, 255, 255, 0.04) !important;
 }
 
-/* Graph Visualization */
 .graph-container svg {
   border-radius: 12px;
 }
@@ -275,7 +264,6 @@ h1, h2, h3, h4, h5, h6 {
   backdrop-filter: blur(8px);
 }
 
-/* Select dropdowns */
 select.btn {
   appearance: none;
   -webkit-appearance: none;
@@ -290,7 +278,6 @@ select.btn option {
   color: var(--text-primary);
 }
 
-/* Input styling */
 input[type="number"].btn {
   text-align: left;
 }
@@ -300,12 +287,10 @@ input[type="number"].btn:focus {
   border-color: var(--acc-cyan);
 }
 
-/* Radio button styling */
 input[type="radio"] {
   accent-color: var(--acc-cyan);
 }
 
-/* Custom Scrollbar */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
@@ -321,7 +306,6 @@ input[type="radio"] {
   background: rgba(255, 255, 255, 0.3);
 }
 
-/* Responsive */
 @media (max-width: 1200px) {
   .grid-cols-4 {
     grid-template-columns: repeat(2, 1fr);

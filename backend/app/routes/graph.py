@@ -24,8 +24,8 @@ router = APIRouter()
 
 
 @router.get("/build-graph/{dataset}")
-async def build_graph_from_data(dataset: str, request: Request,
-                                 max_nodes: int = 150, max_edges: int = 400):
+def build_graph_from_data(dataset: str, request: Request,
+                          max_nodes: int = 150, max_edges: int = 400):
     """
     Build a graph directly from raw CSV data — NO model training required.
     
@@ -34,9 +34,11 @@ async def build_graph_from_data(dataset: str, request: Request,
     """
     if dataset not in DATASETS:
         return {"error": f"Unknown dataset: {dataset}"}
-    
+
     try:
-        df, columns = load_dataset(dataset, max_samples=5000)
+                                                                                
+        sample_budget = min(max(max_edges * 4, 900), 3000)
+        df, columns = load_dataset(dataset, max_samples=sample_budget)
     except Exception as e:
         return {"error": str(e)}
     
@@ -47,9 +49,9 @@ async def build_graph_from_data(dataset: str, request: Request,
     label_col = columns["label"]
     attack_type_col = columns.get("attack_type")
     
-    # Sample a subset of flows for visualization
+                                                
     if len(df) > max_edges:
-        # Ensure we get both attack and benign flows
+                                                    
         attack_df = df[df[label_col] != 0] if df[label_col].dtype != 'object' else df[df[label_col].str.lower().isin(['1', 'attack'])]
         benign_df = df[df[label_col] == 0] if df[label_col].dtype != 'object' else df[~df[label_col].str.lower().isin(['1', 'attack'])]
         
@@ -63,13 +65,13 @@ async def build_graph_from_data(dataset: str, request: Request,
     else:
         sampled = df
     
-    # Build node mapping: unique IPs become nodes
+                                                 
     node_map = {}
     node_id_counter = 0
     
     def get_or_create_node(ip, port):
         nonlocal node_id_counter
-        # Use IP as the node identifier (aggregate ports)
+                                                         
         key = str(ip)
         if key not in node_map:
             node_map[key] = {
@@ -90,19 +92,19 @@ async def build_graph_from_data(dataset: str, request: Request,
         src_id = get_or_create_node(row[src_ip_col], row[src_port_col])
         dst_id = get_or_create_node(row[dst_ip_col], row[dst_port_col])
         
-        # Determine if this flow is an attack
+                                             
         label_val = row[label_col]
         if isinstance(label_val, str):
             is_attack = label_val.lower() not in ('0', 'normal', 'benign')
         else:
             is_attack = int(label_val) > 0
         
-        # Get attack type if available
+                                      
         attack_type = "Unknown"
         if attack_type_col and attack_type_col in sampled.columns:
             attack_type = str(row[attack_type_col])
         
-        # Update node attack/benign counts
+                                          
         src_ip_key = str(row[src_ip_col])
         dst_ip_key = str(row[dst_ip_col])
         
@@ -126,7 +128,7 @@ async def build_graph_from_data(dataset: str, request: Request,
             "edge_idx": len(edges),
         })
     
-    # Build final nodes list
+                            
     nodes = []
     for ip, node_data in node_map.items():
         total = node_data["total_connections"]
@@ -137,7 +139,7 @@ async def build_graph_from_data(dataset: str, request: Request,
             "id": node_data["id"],
             "label": node_data["label"],
             "ip": node_data["ip"],
-            "ports": list(node_data["ports"])[:5],  # Max 5 ports
+            "ports": list(node_data["ports"])[:5],               
             "degree": total,
             "attack_count": node_data["attack_count"],
             "benign_count": node_data["benign_count"],
@@ -147,21 +149,21 @@ async def build_graph_from_data(dataset: str, request: Request,
             "node_type": "malicious" if is_malicious else ("suspicious" if attack_ratio > 0.3 else "benign"),
         })
     
-    # Limit nodes if too many
+                             
     if len(nodes) > max_nodes:
-        # Sort by degree, keep most connected
+                                             
         nodes.sort(key=lambda n: n["degree"], reverse=True)
         keep_ids = set(n["id"] for n in nodes[:max_nodes])
         nodes = nodes[:max_nodes]
         edges = [e for e in edges if e["source"] in keep_ids and e["target"] in keep_ids]
     
-    # Statistics
+                
     total_attack_edges = sum(1 for e in edges if e["is_attack"])
     total_benign_edges = len(edges) - total_attack_edges
     total_malicious_nodes = sum(1 for n in nodes if n["is_malicious"])
     total_benign_nodes = len(nodes) - total_malicious_nodes
     
-    # Attack type distribution
+                              
     attack_type_dist = {}
     for e in edges:
         t = e.get("attack_type", "Unknown")
@@ -185,8 +187,8 @@ async def build_graph_from_data(dataset: str, request: Request,
 
 
 @router.get("/get-graph/{dataset}")
-async def get_graph(dataset: str, request: Request, max_nodes: int = 200,
-                    max_edges: int = 500):
+def get_graph(dataset: str, request: Request, max_nodes: int = 200,
+              max_edges: int = 500):
     """
     Get graph data for visualization (requires trained model).
     Falls back to build-graph if model not available.
@@ -197,10 +199,10 @@ async def get_graph(dataset: str, request: Request, max_nodes: int = 200,
     metadata = app.state.metadata.get(dataset)
     
     if data is None:
-        # Fallback: build from raw data
-        return await build_graph_from_data(dataset, request, max_nodes, max_edges)
+                                       
+        return build_graph_from_data(dataset, request, max_nodes, max_edges)
     
-    # Get predictions if model is available
+                                           
     preds = None
     probs = None
     if model is not None:
@@ -216,7 +218,7 @@ async def get_graph(dataset: str, request: Request, max_nodes: int = 200,
     else:
         label_names = metadata.get("label_names") or metadata.get("attack_type_names")
     
-    # Subsample for visualization
+                                 
     num_edges = data.edge_index.size(1)
     if num_edges > max_edges:
         if preds is not None:
@@ -235,7 +237,7 @@ async def get_graph(dataset: str, request: Request, max_nodes: int = 200,
     else:
         selected = np.arange(num_edges)
     
-    # Collect unique nodes from selected edges
+                                              
     used_nodes = set()
     edges = []
     
@@ -267,7 +269,7 @@ async def get_graph(dataset: str, request: Request, max_nodes: int = 200,
         
         edges.append(edge_data)
     
-    # Build nodes
+                 
     nodes = []
     node_labels = metadata.get("node_labels", {})
     

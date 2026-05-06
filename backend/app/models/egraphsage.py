@@ -1,14 +1,5 @@
-"""
-E-GraphSAGE Model Implementation
-Based on: "E-GraphSAGE: A Graph Neural Network based Intrusion Detection System for IoT"
-(Lo et al., 2021) - arXiv:2103.16329
 
-Architecture:
-- K=2 E-GraphSAGE layers with mean aggregator
-- Edge features incorporated into message passing
-- Node embeddings: 128-dim, Edge embeddings: 256-dim (concat of two nodes)
-- ReLU activation, dropout=0.2, Adam optimizer lr=0.001
-"""
+#E-GraphSAGE Model Implementation
 
 import torch
 import torch.nn as nn
@@ -18,32 +9,24 @@ from torch_geometric.utils import add_self_loops
 
 
 class EGraphSAGEConv(MessagePassing):
-    """
-    Single E-GraphSAGE Convolution Layer.
+    
+   # Single E-GraphSAGE Convolution Layer.
 
-    Implements Algorithm 1 from the paper:
-    1. Aggregate edge features from neighborhood using mean aggregator (Eq. 4, 6)
-       h^k_N(v) = SUM(e^{k-1}_uv) / |N(v)|_e   for u in N(v), uv in E
-    2. Update node embedding (Eq. 2):
-       h^k_v = σ(W^k · CONCAT(h^{k-1}_v, h^k_N(v)))
-    3. Update edge features (Eq. 3):
-       e^k_uv = σ(W^k_e · CONCAT(e^{k-1}_uv, h^k_u, h^k_v))
-    4. L2 normalize node embeddings
-    """
+    
 
     def __init__(self, node_in_channels, edge_in_channels, out_channels):
-        super().__init__(aggr='mean')  # Mean aggregator (Eq. 6)
+        super().__init__(aggr='mean')                           
         self.node_in_channels = node_in_channels
         self.edge_in_channels = edge_in_channels
         self.out_channels = out_channels
 
-        # W^k: transforms CONCAT(h^{k-1}_v, h^k_N(v)) -> h^k_v
-        # Input: node features + aggregated edge features
+                                                              
+                                                         
         self.node_linear = nn.Linear(node_in_channels + edge_in_channels, out_channels)
 
-        # W^k_e: transforms edge features for next layer
-        # Keeps edge feature dimension consistent across layers
-        self.edge_linear = nn.Linear(edge_in_channels + out_channels, edge_in_channels)
+                                                        
+                                                               
+        self.edge_linear = nn.Linear(edge_in_channels + (2 * out_channels), edge_in_channels)
 
         self.reset_parameters()
 
@@ -66,23 +49,23 @@ class EGraphSAGEConv(MessagePassing):
             x_new: Updated node embeddings [num_nodes, out_channels]
             edge_attr_new: Updated edge features [num_edges, edge_in_channels]
         """
-        # Step 1: Aggregate edge features from neighborhood (Eq. 4, 6)
-        # Messages are edge features; aggregation is mean
+                                                                      
+                                                         
         agg = self.propagate(edge_index, x=x, edge_attr=edge_attr,
                              size=(x.size(0), x.size(0)))
 
-        # Step 2: Update node embeddings (Eq. 2)
-        # h^k_v = σ(W^k · CONCAT(h^{k-1}_v, h^k_N(v)))
+                                                
+                                                      
         x_new = torch.cat([x, agg], dim=-1)
         x_new = self.node_linear(x_new)
         x_new = F.relu(x_new)
 
-        # Step 4: L2 normalize
+                              
         x_new = F.normalize(x_new, p=2, dim=-1)
 
-        # Step 3: Update edge features (Eq. 3)
+                                              
         row, col = edge_index
-        edge_input = torch.cat([edge_attr, x_new[col]], dim=-1)
+        edge_input = torch.cat([edge_attr, x_new[row], x_new[col]], dim=-1)
         edge_attr_new = self.edge_linear(edge_input)
         edge_attr_new = F.relu(edge_attr_new)
 
@@ -119,33 +102,39 @@ class EGraphSAGE(nn.Module):
     """
 
     def __init__(self, node_feat_dim, edge_feat_dim, hidden_dim=128,
-                 num_classes=2, dropout=0.2):
+                 num_classes=2, dropout=0.2, num_layers=2,
+                 use_batchnorm=True):
         super().__init__()
 
         self.node_feat_dim = node_feat_dim
         self.edge_feat_dim = edge_feat_dim
         self.hidden_dim = hidden_dim
         self.num_classes = num_classes
+        self.num_layers = max(2, int(num_layers))
+        self.use_batchnorm = bool(use_batchnorm)
 
-        # E-GraphSAGE Layer 1
-        self.conv1 = EGraphSAGEConv(
-            node_in_channels=node_feat_dim,
-            edge_in_channels=edge_feat_dim,
-            out_channels=hidden_dim
-        )
+        self.convs = nn.ModuleList()
+        for layer_idx in range(self.num_layers):
+            in_dim = node_feat_dim if layer_idx == 0 else hidden_dim
+            self.convs.append(
+                EGraphSAGEConv(
+                    node_in_channels=in_dim,
+                    edge_in_channels=edge_feat_dim,
+                    out_channels=hidden_dim,
+                )
+            )
 
-        # E-GraphSAGE Layer 2
-        self.conv2 = EGraphSAGEConv(
-            node_in_channels=hidden_dim,
-            edge_in_channels=edge_feat_dim,
-            out_channels=hidden_dim
-        )
+        self.batch_norms = nn.ModuleList()
+        if self.use_batchnorm:
+            self.batch_norms = nn.ModuleList(
+                [nn.BatchNorm1d(hidden_dim) for _ in range(self.num_layers)]
+            )
 
-        # Dropout (rate=0.2 from paper)
+                                       
         self.dropout = nn.Dropout(p=dropout)
 
-        # Edge classifier: edge_emb (256) -> num_classes
-        # Edge embedding = CONCAT(z_u, z_v) = 128 + 128 = 256
+                                                        
+                                                             
         self.classifier = nn.Sequential(
             nn.Linear(hidden_dim * 2, hidden_dim),
             nn.ReLU(),
@@ -154,26 +143,25 @@ class EGraphSAGE(nn.Module):
         )
 
     def get_edge_embeddings(self, data):
-        """
-        Forward pass that returns edge embeddings (before classification).
-        Useful for the E-Explainer module.
-        """
+        
         x = data.x
         edge_index = data.edge_index
         edge_attr = data.edge_attr
 
-        # Layer 1
-        x, edge_attr_updated = self.conv1(x, edge_index, edge_attr)
-        x = self.dropout(x)
+                                                                     
+        edge_attr_updated = edge_attr
+        for layer_idx, conv in enumerate(self.convs):
+            x, edge_attr_updated = conv(x, edge_index, edge_attr_updated)
+            if self.use_batchnorm:
+                x = self.batch_norms[layer_idx](x)
+            if layer_idx < self.num_layers - 1:
+                x = self.dropout(x)
 
-        # Layer 2
-        x, edge_attr_updated = self.conv2(x, edge_index, edge_attr_updated)
-
-        # Edge embeddings (Eq. 5): z_uv = CONCAT(z_u, z_v)
+                                                          
         row, col = edge_index
-        edge_embeddings = torch.cat([x[row], x[col]], dim=-1)  # [num_edges, 256]
+        edge_embeddings = torch.cat([x[row], x[col]], dim=-1)                    
 
-        return edge_embeddings, x  # edge_emb, node_emb
+        return edge_embeddings, x                      
 
     def forward(self, data):
         """
@@ -190,7 +178,7 @@ class EGraphSAGE(nn.Module):
         """
         edge_embeddings, _ = self.get_edge_embeddings(data)
 
-        # Classification
+                        
         logits = self.classifier(edge_embeddings)
 
         return logits

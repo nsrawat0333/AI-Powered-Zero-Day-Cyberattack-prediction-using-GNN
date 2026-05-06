@@ -25,14 +25,14 @@ from app.routes.graph import router as graph_router
 from app.routes.explain import router as explain_router
 from app.routes.datasets import router as datasets_router
 
-# Create FastAPI app
+                    
 app = FastAPI(
     title="E-GraphSAGE IoT IDS",
     description="Explainable AI Dashboard for IoT Intrusion Detection using Graph Neural Networks",
     version="1.0.0",
 )
 
-# CORS middleware
+                 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ORIGINS + ["*"],
@@ -41,7 +41,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Include routers
+                 
 app.include_router(train_router, prefix="/api", tags=["Training"])
 app.include_router(predict_router, prefix="/api", tags=["Prediction"])
 app.include_router(graph_router, prefix="/api", tags=["Graph"])
@@ -49,12 +49,12 @@ app.include_router(explain_router, prefix="/api", tags=["Explainability"])
 app.include_router(datasets_router, prefix="/api", tags=["Datasets"])
 
 
-# Global state for loaded models and data
-app.state.models = {}       # dataset_name -> trained model
-app.state.graphs = {}       # dataset_name -> graph data
-app.state.metadata = {}     # dataset_name -> metadata
-app.state.metrics = {}      # dataset_name -> evaluation metrics
-app.state.training_status = {}  # dataset_name -> training status
+                                         
+app.state.models = {}                                      
+app.state.graphs = {}                                   
+app.state.metadata = {}                               
+app.state.metrics = {}                                          
+app.state.training_status = {}                                   
 
 
 @app.get("/")
@@ -66,6 +66,7 @@ async def root():
         "endpoints": {
             "docs": "/docs",
             "train": "/api/train-model",
+            "benchmark": "/api/benchmark-paper",
             "predict": "/api/predict",
             "graph": "/api/get-graph",
             "explain": "/api/explain",

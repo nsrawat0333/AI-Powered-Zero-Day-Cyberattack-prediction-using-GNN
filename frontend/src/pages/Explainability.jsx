@@ -1,28 +1,109 @@
 import React, { useState, useEffect } from 'react';
-import { getDatasets, getExplanation, buildGraph } from '../utils/api';
+import { getDatasets, getExplanation, getGraphData } from '../utils/api';
 import { Activity, Zap, Cpu, AlertTriangle, Info } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts';
+
+const DEFAULT_DATASETS = {
+  'nf-bot-iot': { name: 'NF-BoT-IoT' },
+  'nf-ton-iot': { name: 'NF-ToN-IoT' },
+  'bot-iot': { name: 'BoT-IoT' },
+  'ton-iot': { name: 'ToN-IoT' },
+};
 
 const Explainability = () => {
   const [datasets, setDatasets] = useState({});
   const [selectedDs, setSelectedDs] = useState('nf-bot-iot');
   const [edgeIdx, setEdgeIdx] = useState('');
+  const [edgeOptions, setEdgeOptions] = useState([]);
+  const [loadingEdges, setLoadingEdges] = useState(false);
+  const [method, setMethod] = useState('custom');
   const [explanation, setExplanation] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
   useEffect(() => {
-    getDatasets().then(data => {
-      if (data && data.datasets) setDatasets(data.datasets);
-    });
+    let active = true;
+
+    const loadDatasetCatalog = async () => {
+      const data = await getDatasets();
+      if (!active) return;
+
+      const availableDatasets = data && data.datasets && Object.keys(data.datasets).length > 0
+        ? data.datasets
+        : DEFAULT_DATASETS;
+
+      setDatasets(availableDatasets);
+      setSelectedDs((current) => (availableDatasets[current] ? current : Object.keys(availableDatasets)[0]));
+    };
+
+    loadDatasetCatalog();
+
+    return () => {
+      active = false;
+    };
   }, []);
 
+  useEffect(() => {
+    let active = true;
+
+    const loadEdgeOptions = async () => {
+      if (!selectedDs) return;
+
+      setLoadingEdges(true);
+      setError(null);
+      setExplanation(null);
+      setEdgeIdx('');
+      setEdgeOptions([]);
+
+      const graphRes = await getGraphData(selectedDs, 220);
+      if (!active) return;
+
+      if (!graphRes || graphRes.error || !Array.isArray(graphRes.edges) || graphRes.edges.length === 0) {
+        setLoadingEdges(false);
+        return;
+      }
+
+      const formatted = graphRes.edges.slice(0, 400).map((edge, idx) => {
+        const edgeIndex = Number.isInteger(edge.edge_idx) ? edge.edge_idx : idx;
+        const source = edge.source ?? '?';
+        const target = edge.target ?? '?';
+        const isAttack = edge.is_attack ?? ((edge.predicted_label ?? edge.true_label ?? 0) > 0);
+        return {
+          value: String(edgeIndex),
+          label: `#${edgeIndex} ${source} -> ${target} ${isAttack ? '(Attack)' : '(Benign)'}`,
+        };
+      });
+
+      setEdgeOptions(formatted);
+      if (formatted.length > 0) {
+        setEdgeIdx(formatted[0].value);
+      }
+      setLoadingEdges(false);
+    };
+
+    loadEdgeOptions();
+
+    return () => {
+      active = false;
+    };
+  }, [selectedDs]);
+
   const handleExplain = async () => {
-    if (edgeIdx === '') return;
+    const parsedEdgeIdx = Number.parseInt(edgeIdx, 10);
+    if (Number.isNaN(parsedEdgeIdx)) {
+      setError('Please select a valid edge first.');
+      return;
+    }
+
     setLoading(true);
     setError(null);
     try {
-      const expRes = await getExplanation({ dataset: selectedDs, edge_idx: parseInt(edgeIdx), top_k: 8 });
+      const expRes = await getExplanation({
+        dataset: selectedDs,
+        edge_idx: parsedEdgeIdx,
+        top_k: 8,
+        method,
+      });
       if (expRes && expRes.error) {
         setError(expRes.error);
       } else {
@@ -40,11 +121,20 @@ const Explainability = () => {
     setLoading(true);
     setError(null);
     try {
-      // Pick a random edge index
-      const randomIdx = Math.floor(Math.random() * 500);
+      const randomOption = edgeOptions.length > 0
+        ? edgeOptions[Math.floor(Math.random() * edgeOptions.length)]
+        : null;
+      const randomIdx = randomOption
+        ? Number.parseInt(randomOption.value, 10)
+        : Math.floor(Math.random() * 500);
       setEdgeIdx(randomIdx.toString());
 
-      const expRes = await getExplanation({ dataset: selectedDs, edge_idx: randomIdx, top_k: 8 });
+      const expRes = await getExplanation({
+        dataset: selectedDs,
+        edge_idx: randomIdx,
+        top_k: 8,
+        method,
+      });
       if (expRes && expRes.error) {
         setError(expRes.error);
       } else {
@@ -58,6 +148,8 @@ const Explainability = () => {
     }
   };
 
+  const selectedEdgeOptionValue = edgeOptions.some((opt) => opt.value === edgeIdx) ? edgeIdx : '';
+
   return (
     <div className="animate-fade-in" style={{ display: 'flex', flexDirection: 'column', minHeight: 'calc(100vh - 4rem)' }}>
       <header className="mb-4 flex gap-4 justify-between items-center">
@@ -70,7 +162,7 @@ const Explainability = () => {
         </div>
       </header>
 
-      {/* Controls */}
+      
       <div className="glass-card mb-4">
         <div className="flex gap-4 items-center" style={{ flexWrap: 'wrap' }}>
           <select
@@ -81,15 +173,38 @@ const Explainability = () => {
           >
             {Object.keys(datasets).map(k => <option key={k} value={k}>{datasets[k]?.name || k}</option>)}
           </select>
+          <select
+            className="btn"
+            style={{ background: 'rgba(0,0,0,0.2)', minWidth: '300px' }}
+            value={selectedEdgeOptionValue}
+            onChange={(e) => setEdgeIdx(e.target.value)}
+            disabled={loadingEdges || edgeOptions.length === 0}
+          >
+            <option value="">
+              {loadingEdges ? 'Loading edges...' : edgeOptions.length > 0 ? 'Select Edge from Graph' : 'No edge list available'}
+            </option>
+            {edgeOptions.map((edge) => (
+              <option key={edge.value} value={edge.value}>{edge.label}</option>
+            ))}
+          </select>
           <input
             type="number"
             className="btn"
             style={{ background: 'rgba(0,0,0,0.2)', width: '150px' }}
-            placeholder="Edge ID (e.g. 42)"
+            placeholder="Or type Edge ID"
             value={edgeIdx}
             onChange={(e) => setEdgeIdx(e.target.value)}
           />
-          <button className="btn btn-primary" onClick={handleExplain} disabled={loading || edgeIdx === ''}>
+          <select
+            className="btn"
+            style={{ background: 'rgba(0,0,0,0.2)' }}
+            value={method}
+            onChange={(e) => setMethod(e.target.value)}
+          >
+            <option value="custom">Custom E-Explainer</option>
+            <option value="gnnexplainer">PyG GNNExplainer</option>
+          </select>
+          <button className="btn btn-primary" onClick={handleExplain} disabled={loading || loadingEdges || edgeIdx.trim() === ''}>
             {loading ? 'Analyzing...' : 'Explain Edge'}
           </button>
           <span className="text-secondary">or</span>
@@ -99,7 +214,7 @@ const Explainability = () => {
         </div>
       </div>
 
-      {/* Error State */}
+      
       {error && (
         <div className="glass-card mb-4 animate-fade-in" style={{ borderColor: 'rgba(255,51,102,0.3)', display: 'flex', alignItems: 'center', gap: '1rem' }}>
           <AlertTriangle size={20} className="text-red" />
@@ -107,7 +222,7 @@ const Explainability = () => {
         </div>
       )}
 
-      {/* Empty State */}
+      
       {!explanation && !loading && !error && (
         <div style={{ flex: 1, display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
           <div className="text-secondary" style={{ textAlign: 'center' }}>
@@ -120,7 +235,7 @@ const Explainability = () => {
         </div>
       )}
 
-      {/* Loading State */}
+      
       {loading && (
         <div style={{ flex: 1, display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
           <div className="text-cyan" style={{ textAlign: 'center', padding: '2rem' }}>
@@ -133,11 +248,11 @@ const Explainability = () => {
         </div>
       )}
 
-      {/* Results */}
+      
       {explanation && !loading && (
         <div style={{ flex: 1, overflowY: 'auto' }}>
 
-          {/* Demo Mode Banner */}
+          
           {explanation.demo_mode && (
             <div className="glass-card mb-4 animate-fade-in" style={{
               borderColor: 'rgba(0,212,255,0.3)',
@@ -154,7 +269,7 @@ const Explainability = () => {
             </div>
           )}
 
-          {/* Prediction Info */}
+          
           <div className="glass-card mb-4 flex items-center justify-between animate-fade-in" style={{
             borderColor: (explanation.predicted_class || 0) > 0 ? 'var(--neon-red)' : 'var(--neon-green)',
             borderWidth: '1px',
@@ -166,22 +281,26 @@ const Explainability = () => {
                   {explanation.predicted_class_name || 'Attack'}
                 </span>
                 &nbsp;&nbsp;|&nbsp;&nbsp;Confidence: <span style={{ fontWeight: 600 }}>{((explanation.original_probability || 0) * 100).toFixed(2)}%</span>
+                &nbsp;&nbsp;|&nbsp;&nbsp;Method: <span style={{ fontWeight: 600 }}>{explanation.method || method}</span>
                 {explanation.true_class !== undefined && (
                   <span>&nbsp;&nbsp;|&nbsp;&nbsp;Ground Truth: <span style={{ fontWeight: 600 }}>
                     {explanation.true_class_name || (explanation.true_class > 0 ? 'Attack' : 'Benign')}
                   </span></span>
                 )}
               </p>
+              {explanation.fallback_note && (
+                <p className="text-secondary" style={{ marginTop: '0.4rem', fontSize: '0.8rem' }}>{explanation.fallback_note}</p>
+              )}
             </div>
             <div className={`badge ${(explanation.predicted_class || 0) > 0 ? 'badge-danger pulse-alert' : 'badge-safe'}`}>
               {(explanation.predicted_class || 0) > 0 ? 'Alert Generated' : 'Safe'}
             </div>
           </div>
 
-          {/* Feature Importance & Attack Path */}
+          
           <div className="grid-cols-2 mb-4">
 
-            {/* Feature Importance Chart */}
+            
             <div className="glass-card" style={{ display: 'flex', flexDirection: 'column' }}>
               <h3 className="mb-4">Feature Importance (M_f)</h3>
               <p className="text-secondary mb-4" style={{ fontSize: '0.85rem' }}>Top factors contributing to this prediction (GNNExplainer mask).</p>
@@ -210,7 +329,7 @@ const Explainability = () => {
               )}
             </div>
 
-            {/* Attack Path */}
+            
             <div className="glass-card" style={{ display: 'flex', flexDirection: 'column' }}>
               <h3 className="mb-4">Attack Path (M_e)</h3>
               <p className="text-secondary mb-4" style={{ fontSize: '0.85rem' }}>Top edges aggregating malicious neighborhood features.</p>
@@ -243,7 +362,7 @@ const Explainability = () => {
             </div>
           </div>
 
-          {/* Node Vulnerability Context */}
+          
           {explanation.important_nodes && explanation.important_nodes.length > 0 && (
             <div className="glass-card">
               <h3 className="mb-4">Node Vulnerability Context</h3>
